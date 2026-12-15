@@ -1385,3 +1385,190 @@ def pie_plot(x, data, label_col, title=None, legend=False,
         ax.set_title(title)
     plt.tight_layout()
     plt.show()
+
+
+_QUADRANT_DEFAULT = ('第1象限', '第2象限', '第3象限', '第4象限')
+
+# 象限の名前を置く位置（図の枠に対する割合）と文字の寄せ方。
+# 第1象限から順に、右上・左上・左下・右下。
+_QUADRANT_POS = (
+    (0.98, 0.98, 'right', 'top'),
+    (0.02, 0.98, 'left', 'top'),
+    (0.02, 0.02, 'left', 'bottom'),
+    (0.98, 0.02, 'right', 'bottom'),
+)
+
+
+def _resolve_quadrant_labels(quadrant_labels):
+    """象限の名前を決める（内部用）
+
+    None または True なら「第1象限」〜「第4象限」、False なら表示しない。
+    リストなら、第1象限から順に4つの文字列であることを確かめる。"""
+    if quadrant_labels is None or quadrant_labels is True:
+        return list(_QUADRANT_DEFAULT)
+    if quadrant_labels is False:
+        return None
+
+    hint = ('第1象限（右上）・第2象限（左上）・第3象限（左下）・第4象限（右下）の'
+            '順に、4つの文字列をリストで渡してください。'
+            "　例： quadrant_labels=['伸びる業種＋地域の後押し', "
+            "'業種は不利だが地域が健闘', '業種も地域も不利', "
+            "'伸びる業種だが地域が足を引っ張る']")
+
+    if isinstance(quadrant_labels, str) or not isinstance(quadrant_labels, (list, tuple)):
+        raise TypeError(_err(
+            'quadrant_labels の指定のしかたが正しくありません。',
+            f'quadrant_labels に {quadrant_labels!r} が指定されました。',
+            hint))
+
+    labels = list(quadrant_labels)
+    if len(labels) != 4:
+        raise ValueError(_err(
+            'quadrant_labels には4つの名前が必要です。',
+            f'quadrant_labels に{len(labels)}個の名前が指定されました。',
+            hint))
+
+    for v in labels:
+        if not isinstance(v, str):
+            raise TypeError(_err(
+                'quadrant_labels には文字列を指定してください。',
+                f'quadrant_labels に {v!r} が含まれています。',
+                hint))
+    return labels
+
+
+def _symmetric_limit(values):
+    """原点を中心にしたときの軸の範囲の半分の長さ（内部用）
+
+    いちばん遠い点より少し外側まで描く。すべて0のときは1にする。"""
+    m = float(np.nanmax(np.abs(values))) if len(values) else 0.0
+    return m * 1.15 if m > 0 else 1.0
+
+
+def quadrant_plot(x, y, data, label_col=None, title=None, xlabel=None,
+                  ylabel=None, quadrant_labels=None, *, figsize=None):
+    """原点で4つに区切った散布図（象限図）を表示する。
+
+    横軸と縦軸がどちらも0を境にプラスとマイナスに分かれる変数を、
+    原点を図の中央に置いて描きます。各点がどの象限にあるかで、
+    データを4つのグループに分けて読み取れます。
+
+    シフト・シェア分析では、横軸に産業構成効果、縦軸に地域固有効果をとると、
+    「伸びる業種を抱えているか」と「地域の力で健闘したか」の組み合わせで
+    都道府県を4つに分類できます。
+
+    scatter_plot との違い
+    ----------------------
+    ・原点がいつも図の中央にきます（縦横それぞれ、0を中心に対称な範囲で描く）
+    ・各象限の名前を図の隅に表示します
+    ・トレンド線は引きません
+
+    引数
+    ----
+    x : 文字列
+        横軸にする変数の列名。
+    y : 文字列
+        縦軸にする変数の列名。
+    data : DataFrame
+        xとyの列を含むデータフレーム。
+        xまたはyが欠けている行は作図から除かれます。
+    label_col : 文字列
+        各点の横に表示する名前が入っている列名。
+        省略すると名前は表示されません。
+        例： label_col='都道府県'
+        名前は先頭6文字までが表示されます。
+    title : 文字列
+        グラフの上に表示するタイトル。省略するとタイトルなしになります。
+    xlabel : 文字列
+        横軸のラベル。省略するとxの列名がそのまま使われます。
+    ylabel : 文字列
+        縦軸のラベル。省略するとyの列名がそのまま使われます。
+    quadrant_labels : 文字列のリスト または False
+        各象限に表示する名前。第1象限（右上）、第2象限（左上）、
+        第3象限（左下）、第4象限（右下）の順に4つ指定します。
+        省略すると「第1象限」〜「第4象限」と表示されます。
+        False にすると表示しません。
+        文の途中で改行したいときは「\\n」を入れます。
+    figsize : (幅, 高さ)（キーワード指定のみ）
+        図の大きさをインチで指定します（1インチ＝2.54cm）。
+        例： figsize=(8, 8)
+        省略すると matplotlib の標準の大きさ（通常は (6.4, 4.8)）になります。
+        図を小さくしても文字や点の大きさは変わらないため、
+        名前を表示していると重なりやすくなります。
+
+    使用例
+    ------
+    >>> quadrant_plot('産業構成効果', '地域固有効果', df, label_col='都道府県')
+    >>> quadrant_plot('産業構成効果', '地域固有効果', df, label_col='都道府県',
+    ...               quadrant_labels=['伸びる業種＋地域の後押し',
+    ...                                '業種は不利だが地域が健闘',
+    ...                                '業種も地域も不利',
+    ...                                '伸びる業種だが地域が抑える'])
+
+    注意点
+    ------
+    都道府県を比べるときは、効果を人数のまま描くと、
+    東京都や大阪府のように規模の大きい県だけが原点から遠くに離れ、
+    ほかの県は原点の近くに固まって見分けにくくなります。
+    基準年の従業者数で割った「率」にしてから描くと比べやすくなります。
+    　例： df['産業構成効果率'] = df['産業構成効果'] / df['従業者数2016']
+    """
+    _check_figsize(figsize)
+    _check_dataframe(
+        data, example='quadrant_plot("産業構成効果", "地域固有効果", df)')
+    _check_x_not_y([x], y)
+    _check_column(data, x, 'x')
+    _check_column(data, y, 'y')
+    _check_numeric(data, x, 'x')
+    _check_numeric(data, y, 'y')
+    if label_col is not None:
+        _check_column(data, label_col, 'label_col')
+
+    names = _resolve_quadrant_labels(quadrant_labels)
+
+    if xlabel is None:
+        xlabel = x
+    if ylabel is None:
+        ylabel = y
+
+    data = _dropna_for_plot(data.copy(), [x, y])
+    if len(data) == 0:
+        raise ValueError(_err(
+            '象限図にできるデータがありません。',
+            '欠損値を除いた結果、行が1つも残りませんでした。',
+            'データの中身を確認してください。'))
+
+    _x = data[x].to_numpy(dtype=float)
+    _y = data[y].to_numpy(dtype=float)
+
+    fig, ax = _new_figure(figsize)
+
+    # 原点を図の中央に置くため、縦横それぞれ0を中心に対称な範囲にする
+    xlim = _symmetric_limit(_x)
+    ylim = _symmetric_limit(_y)
+    ax.set_xlim(-xlim, xlim)
+    ax.set_ylim(-ylim, ylim)
+
+    # 象限の境目（原点を通る線）
+    ax.axhline(0, color='#3D4551', linewidth=1.2, zorder=1)
+    ax.axvline(0, color='#3D4551', linewidth=1.2, zorder=1)
+
+    if names is not None:
+        for name, (px, py, ha, va) in zip(names, _QUADRANT_POS):
+            ax.text(px, py, name, transform=ax.transAxes, ha=ha, va=va,
+                    fontsize=9, color='gray', zorder=2)
+
+    ax.scatter(_x, _y, s=60, color='steelblue', zorder=3)
+
+    if label_col is not None:
+        for xv, yv, lab in zip(_x, _y, data[label_col]):
+            ax.annotate(_label(lab), (xv, yv), textcoords='offset points',
+                        xytext=(4, 4), fontsize=8, alpha=0.85, zorder=4)
+
+    if title:
+        ax.set_title(title)
+    ax.set_xlabel(f'{xlabel}')
+    ax.set_ylabel(f'{ylabel}')
+    ax.grid(alpha=0.3)
+    plt.tight_layout()
+    plt.show()

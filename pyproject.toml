@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "py4project"
-version = "0.3.2"
-description = "授業向けの回帰分析・散布図・折れ線グラフ・バープロット・ボックスプロット・円グラフのユーティリティ"
+version = "0.3.3"
+description = "授業向けの回帰分析・散布図・折れ線グラフ・バープロット・ボックスプロット・円グラフ・象限図のユーティリティ"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

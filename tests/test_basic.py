@@ -10,7 +10,7 @@ import statsmodels.api as sm
 
 from py4project import (
     regression, regression_plot, scatter_plot, bar_plot, box_plot,
-    line_plot, pie_plot,
+    line_plot, pie_plot, quadrant_plot,
 )
 from py4project.core import RegressionResult
 
@@ -1186,7 +1186,7 @@ def test_equation_sign_via_ols_res():
 # ============================================================
 
 _PLOT_FUNCS = ["regression_plot", "scatter_plot", "bar_plot",
-               "box_plot", "line_plot", "pie_plot"]
+               "box_plot", "line_plot", "pie_plot", "quadrant_plot"]
 
 
 def _size():
@@ -1206,6 +1206,7 @@ def _draw_each(df, **kw):
         "box_plot": lambda: box_plot("全国成長効果", df, **kw),
         "line_plot": lambda: line_plot("産業コード", "全国成長効果", df, **kw),
         "pie_plot": lambda: pie_plot("全国成長効果", df, "産業", **kw),
+        "quadrant_plot": lambda: quadrant_plot("全国成長効果", "地域固有効果", df, **kw),
     }
     out = {}
     for name, call in calls.items():
@@ -1309,3 +1310,135 @@ def test_box_plot_uses_tight_layout(sample_df):
     width = ax.get_position().width
     matplotlib.pyplot.close("all")
     assert width > 0.85
+
+
+
+# ============================================================
+# quadrant_plot（0.3.3）
+# ============================================================
+
+@pytest.fixture
+def quad_df():
+    return pd.DataFrame({"都道府県": ["北海道", "東京都", "大阪府", "沖縄県", "長野県"],
+                         "構成": [0.02, -0.01, 0.005, -0.03, 0.0],
+                         "固有": [0.01, 0.03, -0.02, -0.005, 0.004]})
+
+
+def _quad_texts(ax):
+    return [t.get_text() for t in ax.texts]
+
+
+def test_quadrant_plot_signature():
+    import inspect
+    ps = list(inspect.signature(quadrant_plot).parameters)
+    assert ps[:3] == ["x", "y", "data"]
+    assert inspect.signature(quadrant_plot).parameters["figsize"].kind \
+        is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_quadrant_plot_origin_is_centered(quad_df):
+    quadrant_plot("構成", "固有", quad_df)
+    ax = matplotlib.pyplot.gcf().axes[0]
+    x0, x1 = ax.get_xlim()
+    y0, y1 = ax.get_ylim()
+    matplotlib.pyplot.close("all")
+    assert x0 == pytest.approx(-x1) and y0 == pytest.approx(-y1)
+    assert x1 > 0.03 and y1 > 0.03          # いちばん遠い点が収まる
+
+
+def test_quadrant_plot_default_labels(quad_df):
+    quadrant_plot("構成", "固有", quad_df)
+    texts = _quad_texts(matplotlib.pyplot.gcf().axes[0])
+    matplotlib.pyplot.close("all")
+    assert texts == ["第1象限", "第2象限", "第3象限", "第4象限"]
+
+
+def test_quadrant_plot_label_positions(quad_df):
+    """第1象限＝右上、第2象限＝左上、第3象限＝左下、第4象限＝右下"""
+    quadrant_plot("構成", "固有", quad_df)
+    pos = [t.get_position() for t in matplotlib.pyplot.gcf().axes[0].texts]
+    matplotlib.pyplot.close("all")
+    assert pos[0][0] > 0.5 and pos[0][1] > 0.5
+    assert pos[1][0] < 0.5 and pos[1][1] > 0.5
+    assert pos[2][0] < 0.5 and pos[2][1] < 0.5
+    assert pos[3][0] > 0.5 and pos[3][1] < 0.5
+
+
+def test_quadrant_plot_custom_and_hidden_labels(quad_df):
+    names = ["A", "B", "C", "D"]
+    quadrant_plot("構成", "固有", quad_df, quadrant_labels=names)
+    assert _quad_texts(matplotlib.pyplot.gcf().axes[0]) == names
+    matplotlib.pyplot.close("all")
+    quadrant_plot("構成", "固有", quad_df, quadrant_labels=False)
+    assert _quad_texts(matplotlib.pyplot.gcf().axes[0]) == []
+    matplotlib.pyplot.close("all")
+
+
+def test_quadrant_plot_label_col(quad_df):
+    quadrant_plot("構成", "固有", quad_df, label_col="都道府県", quadrant_labels=False)
+    texts = _quad_texts(matplotlib.pyplot.gcf().axes[0])
+    matplotlib.pyplot.close("all")
+    assert texts == list(quad_df["都道府県"])
+
+
+def test_quadrant_plot_has_no_trend_line(quad_df):
+    quadrant_plot("構成", "固有", quad_df)
+    ax = matplotlib.pyplot.gcf().axes[0]
+    labels = [ln.get_label() for ln in ax.lines]
+    matplotlib.pyplot.close("all")
+    assert "トレンド線" not in labels and "回帰直線" not in labels
+
+
+def test_quadrant_plot_axis_labels(quad_df):
+    quadrant_plot("構成", "固有", quad_df)
+    ax = matplotlib.pyplot.gcf().axes[0]
+    assert (ax.get_xlabel(), ax.get_ylabel(), ax.get_title()) == ("構成", "固有", "")
+    matplotlib.pyplot.close("all")
+    quadrant_plot("構成", "固有", quad_df, xlabel="X", ylabel="Y", title="T")
+    ax = matplotlib.pyplot.gcf().axes[0]
+    assert (ax.get_xlabel(), ax.get_ylabel(), ax.get_title()) == ("X", "Y", "T")
+    matplotlib.pyplot.close("all")
+
+
+def test_quadrant_plot_all_zero_data(quad_df):
+    df = quad_df.assign(構成=0.0, 固有=0.0)
+    quadrant_plot("構成", "固有", df)
+    ax = matplotlib.pyplot.gcf().axes[0]
+    assert ax.get_xlim() == (-1.0, 1.0)
+    matplotlib.pyplot.close("all")
+
+
+def test_quadrant_plot_drops_missing(quad_df, capsys):
+    df = quad_df.copy()
+    df.loc[0, "構成"] = np.nan
+    quadrant_plot("構成", "固有", df)
+    matplotlib.pyplot.close("all")
+    assert "欠損値のため 1 行" in capsys.readouterr().out
+
+
+def test_quadrant_plot_figsize(quad_df):
+    quadrant_plot("構成", "固有", quad_df, figsize=(8, 8))
+    assert _size() == (8.0, 8.0)
+
+
+@pytest.mark.parametrize("bad, exc, msg", [
+    ("第1象限", TypeError, "指定のしかた"),
+    (["A", "B", "C"], ValueError, "4つの名前"),
+    (["A", "B", "C", 4], TypeError, "文字列を指定"),
+])
+def test_quadrant_plot_invalid_labels(quad_df, bad, exc, msg):
+    with pytest.raises(exc, match=msg):
+        quadrant_plot("構成", "固有", quad_df, quadrant_labels=bad)
+
+
+def test_quadrant_plot_errors(quad_df):
+    with pytest.raises(ValueError, match="両方に指定"):
+        quadrant_plot("構成", "構成", quad_df)
+    with pytest.raises(ValueError, match="見つかりません"):
+        quadrant_plot("構成", "存在しない列", quad_df)
+    with pytest.raises(TypeError, match="数値ではない"):
+        quadrant_plot("都道府県", "固有", quad_df)
+    with pytest.raises(TypeError, match="quadrant_plot"):
+        quadrant_plot("構成", "固有", "notdf")
+    with pytest.raises(ValueError, match="象限図にできるデータ"):
+        quadrant_plot("構成", "固有", quad_df.assign(構成=np.nan))
